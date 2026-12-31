@@ -1,7 +1,7 @@
 // Tussenstation voor de nieuwjaarskaart (verbetert een korte wens) en Cupido (schrijft de roast) met Cloudflare Workers AI.
 // Bewaart en logt niets. Op het gratis abonnement stopt het vanzelf als het dagtegoed op is.
 const MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
-const ROASTMODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const ROASTMODELLEN = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-3.3-70b-instruct-fp8-fast']; // tweede is reserve
 const MAX = 130;
 
 const OPDRACHT = `Je verbetert korte nieuwjaarswensen voor een digitale kaart waarin de tekst als vuurwerk ontploft.
@@ -82,25 +82,20 @@ export default {
     const kop = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Vary': 'Origin' };
     if (mag) Object.assign(kop, { 'Access-Control-Allow-Origin': van, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' });
     const uit = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: kop });
-    // TIJDELIJK: modellen vergelijken met vaste voorbeelden
-    const pr = new URL(req.url); if (pr.pathname === '/proef' && !teVaak('proef')) {
-      const M = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/google/gemma-4-26b-a4b-it', '@cf/aisingapore/gemma-sea-lion-v4-27b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'], S = [
-        { v: 'Bram', th: 'Modder', r: [['Anna', 'Bram', 'Hou je mond'], ['Bram', 'Anna', 'Wat een onzin!'], ['Bram', 'Anna', 'Wat een onzin!'], ['Carla', 'iedereen', 'Zand erover'], ['Bram', 'Carla', 'Viespeuk!'], ['Anna', 'Bram', 'Jij begon!'], ['Bram', 'Anna', 'Wat een onzin!']] },
-        { v: 'Anna', th: 'Cupido', r: [['Bram', 'Carla', 'Kus!']] }, { v: 'Martin', th: 'Taartgooien', r: [['Martin', 'iedereen', 'Zoetekauw!'], ['Jack', 'Martin', 'Jij bent een taart'], ['Jack', 'Martin', 'Smakelijk!'], ['Kim', 'Martin', 'Jij bent een taart'], ['Jack', 'Kim', 'Gefeliciteerd!']] }];
-      const uitv = await Promise.all(M.map(async m => { const o = []; for (const q of S) { const t0 = Date.now(); try { const a = await env.AI.run(m, vraag(m, spel(q))); o.push([Date.now() - t0, knip(tekst(a), 900), a?.usage?.completion_tokens]); } catch (e) { o.push([Date.now() - t0, 'FOUT ' + String(e.message).slice(0, 150)]); } } return m + '\n' + o.map(x => x.join(' | ')).join('\n'); }));
-      return new Response(uitv.join('\n\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-    }
-    if (req.method === 'GET') return uit({ ok: true, dienst: 'kaart-ai', versie: 2, kan: ['wens', 'roast'] });
+    if (req.method === 'GET') return uit({ ok: true, dienst: 'kaart-ai', versie: 3, kan: ['wens', 'roast'] });
     if (!mag) return uit({ fout: 'geen toegang' }, 403);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: kop });
     if (req.method !== 'POST') return uit({ fout: 'alleen POST' }, 405);
     if (teVaak(req.headers.get('CF-Connecting-IP') || '?')) return uit({ fout: 'even wachten' }, 429);
     let t = '', s = null;
     try { const ruw = await req.text(); if (ruw.length > 9000) throw 0; const o = JSON.parse(ruw); if (o.roast) { s = spel(o.roast); if (!s) throw 0; } else if (ruw.length > 2000) throw 0; t = String(o.t || '').replace(/[<>]/g, ' ').trim().slice(0, 400); } catch { return uit({ fout: 'ongeldig' }, 400); }
-    if (s) try {
-      const x = knip(tekst(await env.AI.run(ROASTMODEL, vraag(ROASTMODEL, s))), 800);
-      return x.length > 60 ? uit({ t: x }) : uit({ fout: 'leeg' }, 502);
-    } catch { return uit({ fout: 'nu niet beschikbaar' }, 503); }
+    if (s) {
+      for (const m of ROASTMODELLEN) try {
+        const x = knip(tekst(await env.AI.run(m, vraag(m, s))), 800);
+        if (x.length > 60) return uit({ t: x });
+      } catch { /* volgende model */ }
+      return uit({ fout: 'nu niet beschikbaar' }, 503);
+    }
     if (t.length < 2) return uit({ fout: 'geen tekst' }, 400);
     try {
       const a = await env.AI.run(MODEL, { messages: [{ role: 'system', content: OPDRACHT }, { role: 'user', content: `<tekst>${t}</tekst>` }], max_tokens: 90, temperature: 0.7 });
