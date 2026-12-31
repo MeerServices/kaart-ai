@@ -57,7 +57,7 @@ export function spel(o) {
   return `<spel>\n${f.join('\n')}\n</spel>`;
 }
 const tekst = a => a?.response ?? a?.choices?.[0]?.message?.content ?? (a?.output || []).filter(x => x.type === 'message').flatMap(x => x.content || []).map(x => x.text || '').join('') ?? '';
-const vraag = (m, s) => ({ messages: [{ role: 'system', content: ROAST }, ...VOOR, { role: 'user', content: s }], max_tokens: /gpt-oss|gemma-4/.test(m) ? 1500 : 320, temperature: 0.4 });
+const vraag = (m, s) => ({ messages: [{ role: 'system', content: ROAST }, ...VOOR, { role: 'user', content: s }], max_tokens: 400, temperature: 0.5, ...(/gemma-4/.test(m) ? { chat_template_kwargs: { enable_thinking: false } } : {}) });
 
 export function knip(t, max = MAX) {
   t = String(t).replace(/<\/?(tekst|spel)>/gi, '').replace(/\s+/g, ' ').trim().replace(/^["'“”„‘]+|["“”„]+$/g, '').trim();
@@ -84,9 +84,9 @@ export default {
     const uit = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: kop });
     // TIJDELIJK: modellen vergelijken met vaste voorbeelden
     const pr = new URL(req.url); if (pr.pathname === '/proef' && !teVaak('proef')) {
-      const M = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/google/gemma-4-26b-a4b-it', '@cf/google/gemma-3-12b-it', '@cf/openai/gpt-oss-120b', MODEL], S = [
+      const M = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/google/gemma-4-26b-a4b-it', '@cf/aisingapore/gemma-sea-lion-v4-27b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'], S = [
         { v: 'Bram', th: 'Modder', r: [['Anna', 'Bram', 'Hou je mond'], ['Bram', 'Anna', 'Wat een onzin!'], ['Bram', 'Anna', 'Wat een onzin!'], ['Carla', 'iedereen', 'Zand erover'], ['Bram', 'Carla', 'Viespeuk!'], ['Anna', 'Bram', 'Jij begon!'], ['Bram', 'Anna', 'Wat een onzin!']] },
-        { v: 'Anna', th: 'Cupido', r: [['Bram', 'Carla', 'Kus!']] }];
+        { v: 'Anna', th: 'Cupido', r: [['Bram', 'Carla', 'Kus!']] }, { v: 'Martin', th: 'Taartgooien', r: [['Martin', 'iedereen', 'Zoetekauw!'], ['Jack', 'Martin', 'Jij bent een taart'], ['Jack', 'Martin', 'Smakelijk!'], ['Kim', 'Martin', 'Jij bent een taart'], ['Jack', 'Kim', 'Gefeliciteerd!']] }];
       const uitv = await Promise.all(M.map(async m => { const o = []; for (const q of S) { const t0 = Date.now(); try { const a = await env.AI.run(m, vraag(m, spel(q))); o.push([Date.now() - t0, knip(tekst(a), 900), a?.usage?.completion_tokens]); } catch (e) { o.push([Date.now() - t0, 'FOUT ' + String(e.message).slice(0, 150)]); } } return m + '\n' + o.map(x => x.join(' | ')).join('\n'); }));
       return new Response(uitv.join('\n\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
